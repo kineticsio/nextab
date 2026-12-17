@@ -14,6 +14,15 @@ const MAX_STEPS = 4;
  * prefers-reduced-motion.
  */
 export class AnimalEngine {
+  lowPower = false;
+  private idleAt = 0;
+  private wake = () => { this.idleAt = performance.now() + 6500; };
+
+  setBackdrop(theme: Theme | 'black', gridFactor: number) {
+    this.renderer.gridFactor = gridFactor;
+    this.renderer.deepBlack = theme === 'black';
+    this.setTheme(theme === 'light' ? 'light' : 'dark');
+  }
   /** The current animal's live knobs; change them through set() so resizes and repaints happen. */
   tuning: Tuning;
   animal: Animal<any>;
@@ -59,6 +68,11 @@ export class AnimalEngine {
 
     this.reducedMotion.addEventListener("change", this.onMotionPreference);
     window.addEventListener("pointerdown", this.onPointerDown, { passive: true });
+    document.addEventListener("visibilitychange", this.onVisibilityChange);
+    this.wake();
+    window.addEventListener("pointermove",this.wake,{passive:true});
+    window.addEventListener("pointerdown",this.wake,{passive:true});
+    window.addEventListener("keydown",this.wake);
 
     this.resize();
     // Canvas text can't trigger a webfont load; once the mono face is in, redraw.
@@ -75,6 +89,10 @@ export class AnimalEngine {
     this.intersectionObserver.disconnect();
     this.reducedMotion.removeEventListener("change", this.onMotionPreference);
     window.removeEventListener("pointerdown", this.onPointerDown);
+    document.removeEventListener("visibilitychange", this.onVisibilityChange);
+    window.removeEventListener("pointermove",this.wake);
+    window.removeEventListener("pointerdown",this.wake);
+    window.removeEventListener("keydown",this.wake);
   }
 
   /** Swap in another animal with its own defaults (plus any overrides); the screen fills with it at once. */
@@ -109,12 +127,20 @@ export class AnimalEngine {
 
   private schedule() {
     cancelAnimationFrame(this.raf);
-    if (this.disposed || !this.visible || this.reducedMotion.matches) return;
+    if (this.disposed || !this.visible || document.hidden || this.reducedMotion.matches) return;
     this.last = performance.now();
     this.raf = requestAnimationFrame(this.frame);
   }
 
   private frame = (now: number) => {
+    if (document.hidden) {
+      cancelAnimationFrame(this.raf);
+      return;
+    }
+    if (this.lowPower && now > this.idleAt && now-this.last < 32) {
+      this.raf = requestAnimationFrame(this.frame);
+      return;
+    }
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
     this.acc += dt;
@@ -127,6 +153,15 @@ export class AnimalEngine {
     if (steps === MAX_STEPS) this.acc = 0;
     this.renderer.render(this.flock, dt);
     this.raf = requestAnimationFrame(this.frame);
+  };
+
+  private onVisibilityChange = () => {
+    if (document.hidden) {
+      cancelAnimationFrame(this.raf);
+    } else {
+      this.acc = 0;
+      this.schedule();
+    }
   };
 
   /** Reduced motion: let the animals spread out, then show a single frame. */

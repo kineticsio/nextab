@@ -1,9 +1,10 @@
 import "./liquid";
 import { mountTweakPanel, type Control, type ControlKit } from "./panel";
 import { ANIMAL_KEYS, ANIMALS, AnimalEngine, SHARED_CONTROLS, type AnimalKey, type KnobSpec, type Tuning } from "./src";
-import { mountChoices, mountComposer, mountGreeting } from "./ui";
+import { mountChoices, mountComposer } from "./ui";
 import { mountFavourites } from "./favourites";
 import { mountBookmarks } from "./bookmarks";
+import { mountAppearance } from "./appearance";
 
 const STORE = "ascii-animals:";
 
@@ -71,11 +72,21 @@ function controlsFor(key: AnimalKey) {
   };
 }
 
+let appearance: ReturnType<typeof mountAppearance>;
+function animalSettings() {
+  return {
+    storageKey: storageKey(animal),
+    label: ANIMALS[animal].label,
+    onChange: () => appearance?.tint(),
+    snapshot: () => appearance.snapshot(),
+    restore: (raw: string) => appearance.restore(raw),
+  };
+}
 let tweaks = mountTweakPanel(
   engine,
   ANIMALS[animal].defaults,
   controlsFor(animal),
-  { storageKey: storageKey(animal) }
+  animalSettings()
 );
 
 window.addEventListener("storage", (e) => {
@@ -91,6 +102,7 @@ mountChoices(
   })),
   animal,
   (value) => {
+    appearance?.beforeSwitch();
     animal = value as AnimalKey;
     engine.setAnimal(animal);
     tweaks.destroy();
@@ -99,8 +111,9 @@ mountChoices(
       engine,
       ANIMALS[animal].defaults,
       controlsFor(animal),
-      { storageKey: storageKey(animal) }
+      animalSettings()
     );
+    appearance?.attach();
 
     try {
       localStorage.setItem(STORE + "animal", animal);
@@ -110,33 +123,7 @@ mountChoices(
   }
 );
 
-const animalDock = document.querySelector<HTMLElement>(".top-bar");
-const animalDockToggle = document.querySelector<HTMLButtonElement>(".animal-dock-toggle");
-if (animalDock && animalDockToggle) {
-  const dockKey = "nextab:animal-bar-expanded";
-  const animalChoices = document.querySelector<HTMLElement>("#animal-choices");
-  const setDockOpen = (open: boolean) => {
-    animalDock.classList.toggle("is-open", open);
-    if (animalChoices) animalChoices.inert = !open;
-    animalDockToggle.setAttribute("aria-expanded", String(open));
-    animalDockToggle.setAttribute("aria-label", open ? "Hide animal controls" : "Show animal controls");
-    animalDockToggle.title = open ? "Hide animal controls" : "Show animal controls";
-    try { localStorage.setItem(dockKey, open ? "1" : "0"); } catch { /* Storage may be unavailable. */ }
-  };
-
-  let dockOpen = true;
-  try { dockOpen = localStorage.getItem(dockKey) !== "0"; } catch { /* Use the default. */ }
-  setDockOpen(dockOpen);
-  animalDockToggle.addEventListener("click", () => {
-    setDockOpen(!animalDock.classList.contains("is-open"));
-  });
-}
-
 mountComposer();
-let userName: string | undefined;
-try {
-  userName = localStorage.getItem("nextab:username") || undefined;
-} catch {}
-mountGreeting(userName);
 mountFavourites();
 mountBookmarks();
+appearance = mountAppearance(engine);

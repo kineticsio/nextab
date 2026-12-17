@@ -32,7 +32,10 @@ NexTab includes seven distinct ASCII animal animations drawn in real time on an 
 - **Wrap-around Re-entry:** Animals leaving the screen downstream re-enter smoothly upstream.
 - **Canvas Interactivity:** Clicking or tapping the canvas startles nearby creatures or triggers feeding behavior.
 - **Persistence:** Your selected animal is remembered across visits in `localStorage`.
-- **Tweaks Panel:** A built-in configuration drawer lets you adjust movement physics, visual density, speed, and individual animal parameters, or export settings as JSON.
+- **Animal selector:** Hover near the top or focus the selector with your keyboard. Pin it to keep it visible. Arrow keys move between animals.
+- **Appearance:** Choose Original, Glitter only or My mix. Adjust the animal-coloured search animation, theme, grid, optional clock and floating favourites.
+- **Presets:** Open Tweaks → Presets, enter a name and choose Save. Select a saved name to apply it. Presets are stored locally for each animal and include movement, search glass and shared appearance settings. Reusing a name asks before replacing it.
+- **Closing Tweaks:** Click the empty background, press Escape or use the close button. Other page controls remain usable while Tweaks is open.
 
 ---
 
