@@ -80,7 +80,7 @@ function iconFor(url: string, name: string, localOnly: boolean): HTMLImageElemen
   icon.alt = "";
   icon.loading = "lazy";
   if (localOnly) icon.src = fallbackMonogram(url, name);
-  else loadFavicon(icon, url, undefined, name);
+  else loadFavicon(icon, url, undefined, name, "shortcut");
   return icon;
 }
 

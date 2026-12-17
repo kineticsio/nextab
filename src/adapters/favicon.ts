@@ -3,7 +3,7 @@
  *
  * Strict Privacy Rules:
  * - NEVER uses third-party favicon CDNs (no Google, no DuckDuckGo CDN, etc.).
- * - Only requests direct origin favicon.ico files for matching and saved sites.
+ * - Only requests icons from the site's own domain.
  * - Generates clean local SVG monograms as deterministic fallbacks.
  * - Remembers which direct URL succeeded, so the browser can reuse its cache.
  */
@@ -11,6 +11,15 @@
 const STORAGE_CACHE_KEY = "nextab_favicons";
 const faviconCache = new Map<string, string>();
 const failedFaviconUrls = new Set<string>();
+const shortcutIcons = new Map([
+  ["youtube.com", "https://www.youtube.com/s/desktop/f89a5dbe/img/favicon_144x144.png"],
+  ["github.com", "https://github.com/fluidicon.png"],
+  ["google.com", "https://www.google.com/images/branding/googleg/1x/googleg_standard_color_128dp.png"],
+  ["wikipedia.org", "https://www.wikipedia.org/static/apple-touch/wikipedia.png"],
+  ["reddit.com", "https://www.reddit.com/apple-touch-icon.png"],
+  ["open.spotify.com", "https://www.spotify.com/apple-touch-icon.png"],
+  ["spotify.com", "https://www.spotify.com/apple-touch-icon.png"],
+]);
 
 // Pre-load locally cached favicon origins
 try {
@@ -92,7 +101,8 @@ export function loadFavicon(
   img: HTMLImageElement,
   websiteUrl: string,
   domain?: string,
-  name?: string
+  name?: string,
+  size: "small" | "shortcut" = "small"
 ) {
   const clean = getCleanDomain(domain || websiteUrl);
 
@@ -101,6 +111,11 @@ export function loadFavicon(
   const sources = buildOriginFaviconSources(clean)
     .filter((url) => !failedFaviconUrls.has(url))
     .sort((a, b) => Number(b === cachedUrl) - Number(a === cachedUrl));
+  // A previously cached 16px favicon must not outrank a larger shortcut icon.
+  const preferred = size === "shortcut" && clean
+    ? shortcutIcons.get(clean) ?? `https://${clean}/apple-touch-icon.png`
+    : undefined;
+  if (preferred && !failedFaviconUrls.has(preferred)) sources.unshift(preferred);
   let sourceIndex = 0;
 
   function tryNext() {
@@ -112,7 +127,7 @@ export function loadFavicon(
     }
 
     let settled = false;
-    const timer = window.setTimeout(failed, 3000);
+    const timer = window.setTimeout(failed, candidate === preferred ? 1500 : 3000);
     function failed() {
       if (settled) return;
       settled = true;
@@ -129,10 +144,11 @@ export function loadFavicon(
     img.onload = () => {
       if (settled) return;
       if (!img.naturalWidth || !img.naturalHeight) return failed();
+      if (candidate === preferred && Math.min(img.naturalWidth, img.naturalHeight) < 32) return failed();
       settled = true;
       clearTimeout(timer);
       img.onload = img.onerror = null;
-      if (faviconCache.get(clean) !== candidate) {
+      if (candidate !== preferred && faviconCache.get(clean) !== candidate) {
         if (faviconCache.size >= 300) {
           const oldest = faviconCache.keys().next().value;
           if (oldest) faviconCache.delete(oldest);
