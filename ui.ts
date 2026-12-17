@@ -685,9 +685,9 @@ export function mountChoices(
   const previous = topBar?.querySelector<HTMLButtonElement>(".choices-nav.previous");
   const following = topBar?.querySelector<HTMLButtonElement>(".choices-nav.next");
   const pinKey = "nextab:animal-bar-expanded";
-  let pinned = false;
+  let pinned = !!pin;
   if (pin) {
-    try { pinned = localStorage.getItem(pinKey) === "1"; } catch { /* Keep auto-hide. */ }
+    try { pinned = localStorage.getItem(pinKey) !== "0"; } catch { /* Keep visible if storage is unavailable. */ }
   }
 
   function syncPin() {
