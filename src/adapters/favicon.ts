@@ -3,9 +3,9 @@
  *
  * Strict Privacy Rules:
  * - NEVER uses third-party favicon CDNs (no Google, no DuckDuckGo CDN, etc.).
- * - Only queries direct website-provided resources (direct origin favicon.ico).
+ * - Only requests direct origin favicon.ico files for matching and saved sites.
  * - Generates clean local SVG monograms as deterministic fallbacks.
- * - Caches successfully resolved direct URLs in localStorage for 0ms paint on revisit.
+ * - Remembers which direct URL succeeded, so the browser can reuse its cache.
  */
 
 const STORAGE_CACHE_KEY = "nextab_favicons";
@@ -18,8 +18,9 @@ try {
   if (stored) {
     const parsed = JSON.parse(stored);
     for (const [domain, iconUrl] of Object.entries(parsed)) {
-      if (typeof iconUrl === "string") {
+      if (typeof iconUrl === "string" && buildOriginFaviconSources(domain).includes(iconUrl)) {
         faviconCache.set(domain, iconUrl);
+        if (faviconCache.size >= 300) break;
       }
     }
   }
@@ -60,7 +61,8 @@ export function fallbackMonogram(urlOrDomain: string, name?: string): string {
     const clean = getCleanDomain(urlOrDomain);
     const initialSource = name?.trim() || clean;
     if (initialSource) {
-      letter = initialSource.charAt(0).toUpperCase();
+      letter = Array.from(initialSource)[0].toUpperCase()
+        .replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
     }
     for (let i = 0; i < clean.length; i++) {
       hue = (hue * 31 + clean.charCodeAt(i)) % 360;
@@ -72,9 +74,6 @@ export function fallbackMonogram(urlOrDomain: string, name?: string): string {
   return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
 }
 
-/**
- * Builds direct origin-only favicon sources (no third-party aggregators).
- */
 function buildOriginFaviconSources(domain: string): string[] {
   const clean = getCleanDomain(domain);
   if (!clean) return [];
@@ -97,80 +96,53 @@ export function loadFavicon(
 ) {
   const clean = getCleanDomain(domain || websiteUrl);
 
-  // If already verified and cached in local storage, render immediately (0ms paint)
-  if (clean && faviconCache.has(clean)) {
-    const cachedUrl = faviconCache.get(clean)!;
-    img.src = cachedUrl;
-    img.onerror = () => {
-      faviconCache.delete(clean);
-      failedFaviconUrls.add(cachedUrl);
-      persistFaviconCache();
-      tryOriginSources();
-    };
-    return;
-  }
+  img.referrerPolicy = "no-referrer";
+  const cachedUrl = faviconCache.get(clean);
+  const sources = buildOriginFaviconSources(clean)
+    .filter((url) => !failedFaviconUrls.has(url))
+    .sort((a, b) => Number(b === cachedUrl) - Number(a === cachedUrl));
+  let sourceIndex = 0;
 
-  tryOriginSources();
-
-  function tryOriginSources() {
-    const sources = buildOriginFaviconSources(clean).filter((url) => !failedFaviconUrls.has(url));
-    let sourceIndex = 0;
-
-    function tryNext() {
-      if (sourceIndex >= sources.length) {
-        // Direct origin failed; fall back to local monogram SVG
-        img.onload = null;
-        img.onerror = null;
-        img.src = fallbackMonogram(clean, name);
-        return;
-      }
-
-      const candidate = sources[sourceIndex++];
-      let settled = false;
-
-      // 3-second network timeout safeguard for slow or hanging servers
-      const timer = window.setTimeout(() => {
-        if (!settled) {
-          settled = true;
-          failedFaviconUrls.add(candidate);
-          tryNext();
-        }
-      }, 3000);
-
-      img.onload = () => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-
-        if (img.naturalWidth <= 0 || img.naturalHeight <= 0) {
-          failedFaviconUrls.add(candidate);
-          tryNext();
-          return;
-        }
-
-        // Successfully loaded directly from the website's origin
-        if (clean && !candidate.startsWith("data:")) {
-          faviconCache.set(clean, candidate);
-          persistFaviconCache();
-        }
-      };
-
-      img.onerror = () => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-
-        failedFaviconUrls.add(candidate);
-        tryNext();
-      };
-
-      img.src = candidate;
-    }
-
-    if (sources.length > 0) {
-      tryNext();
-    } else {
+  function tryNext() {
+    const candidate = sources[sourceIndex++];
+    if (!candidate) {
+      img.onload = img.onerror = null;
       img.src = fallbackMonogram(clean, name);
+      return;
     }
+
+    let settled = false;
+    const timer = window.setTimeout(failed, 3000);
+    function failed() {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      failedFaviconUrls.add(candidate);
+      if (faviconCache.get(clean) === candidate) {
+        faviconCache.delete(clean);
+        persistFaviconCache();
+      }
+      tryNext();
+    }
+
+    img.onerror = failed;
+    img.onload = () => {
+      if (settled) return;
+      if (!img.naturalWidth || !img.naturalHeight) return failed();
+      settled = true;
+      clearTimeout(timer);
+      img.onload = img.onerror = null;
+      if (faviconCache.get(clean) !== candidate) {
+        if (faviconCache.size >= 300) {
+          const oldest = faviconCache.keys().next().value;
+          if (oldest) faviconCache.delete(oldest);
+        }
+        faviconCache.set(clean, candidate);
+        persistFaviconCache();
+      }
+    };
+    img.src = candidate;
   }
+
+  tryNext();
 }

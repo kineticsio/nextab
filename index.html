@@ -4,7 +4,12 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>New Tab</title>
+    <link rel="icon" type="image/png" sizes="16x16" href="/new-tab-dark-16.png" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/new-tab-dark-32.png" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/new-tab-light-16.png" media="(prefers-color-scheme: light)" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/new-tab-light-32.png" media="(prefers-color-scheme: light)" />
     <link rel="stylesheet" href="/page.css" />
+    <link rel="stylesheet" href="/appearance.css" />
   </head>
   <body>
     <canvas aria-hidden="true"></canvas>
@@ -19,13 +24,19 @@
     </svg>
 
     <div class="top-bar">
-      <div id="animal-choices" class="choices glass" role="radiogroup" aria-label="Animal"></div>
-      <button class="animal-dock-toggle" type="button" aria-expanded="true" aria-controls="animal-choices" aria-label="Hide animal controls" title="Hide animal controls">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+      <button class="choices-trigger" aria-controls="animal-choices" type="button" aria-label="Animal selector" aria-expanded="false" title="Animal selector"></button>
+      <button type="button" class="choices-nav previous" aria-label="Scroll animals left" aria-controls="animal-choices" hidden></button>
+      <div id="animal-choices" class="choices glass" role="radiogroup" aria-label="Animal" aria-orientation="horizontal"></div>
+      <button type="button" class="choices-nav next" aria-label="Scroll animals right" aria-controls="animal-choices" hidden></button>
+      <button class="animal-pin glass" type="button" aria-label="Pin animal selector" title="Pin animal selector" aria-pressed="false">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M8 3h8M9 3v6l-4 5v2h14v-2l-4-5V3M12 16v6"/>
+        </svg>
       </button>
     </div>
 
     <main class="stage">
+      <div class="masthead"></div>
       <form class="composer glass" autocomplete="off">
         <div class="composer-field">
           <svg class="composer-search" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">

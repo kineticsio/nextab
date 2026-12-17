@@ -8,7 +8,7 @@ import { hasBookmarksApi } from "./src/adapters/capabilities";
 import { loadFavicon } from "./src/adapters/favicon";
 
 export function mountBookmarks() {
-  if (!hasBookmarksApi()) {
+  if (document.querySelector(".bookmarks") || !hasBookmarksApi()) {
     // Safari or browsers without bookmarks permission: cleanly skip mounting
     return;
   }

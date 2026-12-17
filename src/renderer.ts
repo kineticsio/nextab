@@ -78,7 +78,7 @@ export interface ShapeOptions {
 }
 
 /** Hue rotation as a 3×3 colour matrix (the same one CSS hue-rotate() uses). */
-function hueMatrix(degrees: number) {
+export function hueMatrix(degrees: number) {
   const a = Math.cos((degrees * Math.PI) / 180);
   const s = Math.sin((degrees * Math.PI) / 180);
   return [
@@ -211,6 +211,8 @@ export class Pen {
 }
 
 export class AsciiRenderer {
+  gridFactor = 1;
+  deepBlack = false;
   cw = 12;
   ch = 18;
   cols = 0;
@@ -224,6 +226,8 @@ export class AsciiRenderer {
   private width = 0;
   private height = 0;
   private fontFamily = "ui-monospace, Menlo, monospace";
+  private fontString = "";
+  private turnScratch: RGB = [0, 0, 0];
   private theme: Theme = "light";
   private animal: Animal<any> | null = null;
 
@@ -249,13 +253,16 @@ export class AsciiRenderer {
   }
 
   setFontFamily(family: string) {
-    if (family) this.fontFamily = family;
+    if (family) {
+      this.fontFamily = family;
+      this.updateFontString();
+    }
   }
 
   setTheme(theme: Theme) {
     this.theme = theme;
     this.pen.theme = theme;
-    this.palette = PALETTES[theme];
+    this.palette = this.deepBlack ? { ...PALETTES.dark, background: [0,0,0] } : PALETTES[theme];
     this.restyle();
   }
 
@@ -281,11 +288,23 @@ export class AsciiRenderer {
     this.paintBackground();
   }
 
-  /** Apply the Hue shift knob to a colour. */
+  /** Apply the Hue shift knob to a colour without garbage allocations. */
   private turn(r: number, g: number, b: number): RGB {
-    if (!this.hueOn) return [r, g, b];
+    if (!this.hueOn) {
+      this.turnScratch[0] = r;
+      this.turnScratch[1] = g;
+      this.turnScratch[2] = b;
+      return this.turnScratch;
+    }
     const m = this.hue;
-    return [m[0] * r + m[1] * g + m[2] * b, m[3] * r + m[4] * g + m[5] * b, m[6] * r + m[7] * g + m[8] * b];
+    this.turnScratch[0] = m[0] * r + m[1] * g + m[2] * b;
+    this.turnScratch[1] = m[3] * r + m[4] * g + m[5] * b;
+    this.turnScratch[2] = m[6] * r + m[7] * g + m[8] * b;
+    return this.turnScratch;
+  }
+
+  private updateFontString() {
+    this.fontString = `600 ${Math.round(this.ch * 0.74)}px ${this.fontFamily}`;
   }
 
   /** Blend a colour toward the background by f (0 → colour, 1 → background), packed 0xRRGGBB. */
@@ -319,6 +338,7 @@ export class AsciiRenderer {
       this.cellColor = new Uint32Array(n);
       this.cellGlyph = new Uint16Array(n);
     }
+    this.updateFontString();
     this.paintBackground();
   }
 
@@ -330,7 +350,7 @@ export class AsciiRenderer {
     g.fillStyle = rgb(...this.palette.background);
     g.fillRect(0, 0, W, H);
     const [gr, gg, gb, ga] = this.palette.grid;
-    paintGrid(g, W, H, cw, ch, dpr, `rgba(${gr},${gg},${gb},${(ga * this.tuning.grid).toFixed(3)})`);
+    paintGrid(g, W, H, cw, ch, dpr, `rgba(${gr},${gg},${gb},${(ga * this.tuning.grid * this.gridFactor).toFixed(3)})`);
   }
 
   render(flock: Flock<any>, dt: number) {
@@ -353,9 +373,11 @@ export class AsciiRenderer {
 
     this.drawTrail(flock.time);
 
-    ctx.font = `600 ${Math.round(ch * 0.74)}px ${this.fontFamily}`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
+    if (ctx.font !== this.fontString) {
+      ctx.font = this.fontString;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+    }
     this.drawCells();
   }
 

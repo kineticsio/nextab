@@ -2,25 +2,10 @@
  * Page chrome shared by every scene: glass segmented choices and the chat composer.
  */
 
-import { findMatchingWebsites, parseExplicitUrl, inferWebsiteSuggestion, type WebService } from "./websites";
-import { getBookmarksTree } from "./src/adapters/bookmarks";
+import { findMatchingWebsites, parseExplicitUrl, inferWebsiteSuggestion } from "./websites";
+import { addBookmarkListener, getBookmarksTree, type BookmarkNode } from "./src/adapters/bookmarks";
 import { loadFavicon } from "./src/adapters/favicon";
 import { fetchAutocompleteSuggestions } from "./src/adapters/search";
-
-export function greetingFor(name?: string, date = new Date()) {
-  const h = date.getHours();
-  const timeOfDay = h >= 5 && h < 12 ? "Good morning" : h >= 12 && h < 17 ? "Good afternoon" : h >= 17 && h < 22 ? "Good evening" : "Still up";
-  return name?.trim() ? `${timeOfDay}, ${name.trim()}` : timeOfDay;
-}
-
-export function mountGreeting(name?: string) {
-  const el = document.querySelector<HTMLElement>(".greeting");
-  if (!el) return;
-
-  const update = () => (el.textContent = greetingFor(name));
-  update();
-  setInterval(update, 60_000);
-}
 
 interface BookmarkedSite {
   title: string;
@@ -79,7 +64,7 @@ async function refreshBookmarkedSites() {
     const tree = await getBookmarksTree();
     const sitesMap = new Map<string, BookmarkedSite>();
 
-    function collect(nodes: any[]) {
+    function collect(nodes: BookmarkNode[]) {
       if (!Array.isArray(nodes)) return;
       for (const node of nodes) {
         if (node?.url && /^https?:\/\//i.test(node.url)) {
@@ -139,7 +124,8 @@ function matchBookmarks(query: string, maxResults = 2): BookmarkedSite[] {
 
 export function mountComposer() {
   const form = document.querySelector<HTMLFormElement>(".composer");
-  if (!form) return;
+  if (!form || form.dataset.mounted === "true") return;
+  form.dataset.mounted = "true";
 
   const textareaEl = form.querySelector<HTMLTextAreaElement>("textarea");
   if (!textareaEl) return;
@@ -171,6 +157,7 @@ export function mountComposer() {
 
   // Initial load of bookmarks (strictly bookmarks, no topSites)
   refreshBookmarkedSites();
+  addBookmarkListener(refreshBookmarkedSites);
 
   function fit() {
     input.style.height = "auto";
@@ -200,11 +187,7 @@ export function mountComposer() {
   }
 
   function closeSuggestions() {
-    if (abortController) {
-      abortController.abort();
-      abortController = null;
-    }
-    clearTimeout(debounceTimer);
+    cancelPendingAutocomplete();
     suggestions = [];
     currentWebsiteMatches = [];
     selectedIndex = -1;
@@ -294,7 +277,6 @@ export function mountComposer() {
       li.setAttribute("aria-selected", "false");
 
       if (item.type === "website" || item.type === "bookmark") {
-        // Direct website origin icon with local SVG monogram fallback (zero third-party CDNs)
         const faviconImg = document.createElement("img");
         faviconImg.className = "suggestion-favicon";
         faviconImg.width = 22;
@@ -473,9 +455,17 @@ export function mountComposer() {
     return websiteItems.slice(0, 2);
   }
 
+  function cancelPendingAutocomplete() {
+    clearTimeout(debounceTimer);
+    if (abortController) {
+      abortController.abort();
+      abortController = null;
+    }
+  }
+
   async function fetchSearchSuggestions(query: string) {
     const trimmed = query.trim();
-    if (!trimmed || trimmed !== input.value.trim()) return;
+    if (!trimmed || document.hidden || trimmed !== input.value.trim()) return;
 
     if (abortController) {
       abortController.abort();
@@ -485,7 +475,7 @@ export function mountComposer() {
 
     try {
       const searchStrings = await fetchAutocompleteSuggestions(trimmed, { signal });
-      if (signal.aborted || trimmed !== input.value.trim()) return;
+      if (signal.aborted || document.hidden || trimmed !== input.value.trim()) return;
       let finalWebsiteItems = [...currentWebsiteMatches];
 
       // E. Dynamic Universal Discovery from DuckDuckGo top suggestion:
@@ -553,34 +543,17 @@ export function mountComposer() {
     fit();
     lastTypedQuery = input.value;
     const val = input.value.trim();
+    if (val) enterFocusMode();
 
-    // Cancel stale work before handling the new value, including when the
-    // input has just been cleared.
-    clearTimeout(debounceTimer);
-    if (abortController) {
-      abortController.abort();
-      abortController = null;
-    }
+    cancelPendingAutocomplete();
+    currentWebsiteMatches = val ? getWebsiteMatches(val) : [];
+    suggestions = [...currentWebsiteMatches];
+    selectedIndex = -1;
+    input.removeAttribute("aria-activedescendant");
+    renderSuggestions();
+    if (!val) return;
 
-    if (!val) {
-      closeSuggestions();
-      return;
-    }
-
-    // 1. INSTANT 0ms WEBSITE SUGGESTIONS: Display directly as you type!
-    const websiteItems = getWebsiteMatches(val);
-    currentWebsiteMatches = websiteItems;
-
-    if (websiteItems.length > 0) {
-      suggestions = [...websiteItems];
-      selectedIndex = -1;
-      renderSuggestions();
-    }
-
-    // 2. ULTRA-SNAPPY 60ms DEBOUNCED SEARCH FETCH:
-    debounceTimer = window.setTimeout(() => {
-      fetchSearchSuggestions(val);
-    }, 60);
+    debounceTimer = window.setTimeout(() => fetchSearchSuggestions(val), 60);
   }
 
   input.addEventListener("input", handleInput);
@@ -601,7 +574,9 @@ export function mountComposer() {
     }
   });
 
-  input.addEventListener("click", () => {
+  form.addEventListener("click", (event) => {
+    if (event.composedPath().includes(suggestionsList)) return;
+    input.focus({ preventScroll: true });
     enterFocusMode();
   });
 
@@ -648,6 +623,16 @@ export function mountComposer() {
     }
   });
 
+  input.addEventListener("blur", () => {
+    cancelPendingAutocomplete();
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      closeSuggestions();
+    }
+  });
+
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     if (selectedIndex >= 0 && selectedIndex < suggestions.length) {
@@ -660,7 +645,7 @@ export function mountComposer() {
   // Clicking outside exits focus mode without prematurely interrupting clicks inside form or suggestions
   document.addEventListener("pointerdown", (e) => {
     const target = e.target as Node | null;
-    if (target && !form.contains(target)) {
+    if (target && !form.contains(target) && !(target instanceof Element && target.closest(".appearance"))) {
       exitFocusMode();
     }
   });
@@ -678,6 +663,140 @@ export function mountChoices(
   current: string,
   onPick: (value: string) => void
 ) {
+  if (host.dataset.mounted === "true") return;
+  host.dataset.mounted = "true";
+
+  const topBar = host.closest<HTMLElement>(".top-bar") || host.parentElement;
+  let trigger = topBar?.querySelector<HTMLButtonElement>(".choices-trigger");
+  if (topBar && !trigger) {
+    trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.className = "choices-trigger";
+    trigger.setAttribute("aria-label", "Animal selector");
+    trigger.setAttribute("aria-expanded", "false");
+    trigger.title = "Animal selector";
+    topBar.prepend(trigger);
+  }
+
+  let selectedButton: HTMLButtonElement | null = null;
+  let isOpen = false;
+  let closeTimer: number | null = null;
+  const pin = topBar?.querySelector<HTMLButtonElement>(".animal-pin");
+  const previous = topBar?.querySelector<HTMLButtonElement>(".choices-nav.previous");
+  const following = topBar?.querySelector<HTMLButtonElement>(".choices-nav.next");
+  const pinKey = "nextab:animal-bar-expanded";
+  let pinned = false;
+  if (pin) {
+    try { pinned = localStorage.getItem(pinKey) === "1"; } catch { /* Keep auto-hide. */ }
+  }
+
+  function syncPin() {
+    if (!pin) return;
+    pin.setAttribute("aria-pressed", String(pinned));
+    pin.title = pinned ? "Unpin and hide animal selector" : "Pin animal selector";
+    pin.setAttribute("aria-label", pin.title);
+  }
+
+  function openSelector() {
+    if (closeTimer !== null) {
+      clearTimeout(closeTimer);
+      closeTimer = null;
+    }
+    if (!isOpen) {
+      isOpen = true;
+      host.inert = false;
+      topBar?.classList.add("open");
+      trigger?.setAttribute("aria-expanded", "true");
+      place();
+    }
+  }
+
+  function scheduleCloseSelector(delay = 250) {
+    if (closeTimer !== null) {
+      clearTimeout(closeTimer);
+    }
+    closeTimer = window.setTimeout(() => {
+      closeSelector();
+      closeTimer = null;
+    }, delay);
+  }
+
+  function closeSelector() {
+    if (closeTimer !== null) {
+      clearTimeout(closeTimer);
+      closeTimer = null;
+    }
+    if (pinned) return;
+    isOpen = false;
+    host.inert = true;
+    topBar?.classList.remove("open");
+    trigger?.setAttribute("aria-expanded", "false");
+  }
+
+  pin?.addEventListener("click", () => {
+    pinned = !pinned;
+    try { localStorage.setItem(pinKey, pinned ? "1" : "0"); } catch { /* This tab only. */ }
+    syncPin();
+    if (pinned) openSelector();
+    else {
+      trigger?.focus({ preventScroll: true });
+      closeSelector();
+    }
+  });
+
+  if (topBar) {
+    topBar.addEventListener("pointerenter", (event) => {
+      if (event.pointerType !== "touch") openSelector();
+    });
+
+    topBar.addEventListener("pointerleave", () => {
+      // Keyboard focus keeps the selector available. A mouse click must
+      // not leave the picker stuck on screen after the pointer moves away.
+      if (!topBar.querySelector(":focus-visible")) scheduleCloseSelector(250);
+    });
+
+    topBar.addEventListener("focusin", () => {
+      openSelector();
+    });
+
+    topBar.addEventListener("focusout", (e) => {
+      const nextTarget = e.relatedTarget as Node | null;
+      if (!topBar.contains(nextTarget)) {
+        scheduleCloseSelector(150);
+      }
+    });
+
+    topBar.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && isOpen && !pinned) {
+        e.preventDefault();
+        trigger?.focus();
+        closeSelector();
+      }
+    });
+  }
+
+  if (trigger) {
+    trigger.addEventListener("click", (e) => {
+      e.preventDefault();
+      openSelector();
+    });
+
+    trigger.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " " || e.key === "ArrowDown") {
+        e.preventDefault();
+        openSelector();
+        selectedButton?.focus();
+      }
+    });
+  }
+
+  document.addEventListener("pointerdown", (e) => {
+    const target = e.target as Node | null;
+    if (isOpen && topBar && target && !topBar.contains(target)) {
+      closeSelector();
+    }
+  });
+
   const thumb = document.createElement("span");
   thumb.className = "thumb";
   thumb.setAttribute("aria-hidden", "true");
@@ -690,11 +809,21 @@ export function mountChoices(
     b.setAttribute("role", "radio");
     b.dataset.value = c.value;
 
-    const dot = c.swatch
-      ? `<span class="dot" style="--swatch: ${c.swatch}" aria-hidden="true"></span>`
-      : "";
-
-    b.innerHTML = `${dot}<span>${c.label}</span>`;
+    if (c.swatch) {
+      const dot = document.createElement("span");
+      dot.className = "dot";
+      dot.setAttribute("aria-hidden", "true");
+      b.style.setProperty("--swatch", c.swatch);
+      b.append(dot);
+    }
+    const label = document.createElement("span");
+    if (pin) {
+      label.textContent = c.label;
+    } else {
+      // The separate comparison page supplies formatted letter prefixes.
+      label.innerHTML = c.label;
+    }
+    b.append(label);
 
     b.addEventListener("click", () => select(c.value, true));
 
@@ -702,15 +831,57 @@ export function mountChoices(
     return b;
   });
 
+  // Determine overflow from the available width, regardless of the animal count.
+  function updateNavigation() {
+    if (!previous || !following) return;
+    const end = host.scrollWidth - host.clientWidth;
+    previous.hidden = following.hidden = end <= 1;
+    previous.disabled = host.scrollLeft <= 1;
+    following.disabled = host.scrollLeft >= end - 1;
+  }
+
+  if (previous && following) {
+    const page = (forward: boolean) => {
+      // Bring the first clipped name fully into view, regardless of its length.
+      const left = host.scrollLeft, right = left + host.clientWidth;
+      const next = forward
+        ? buttons.find(b => b.offsetLeft + b.offsetWidth > right + 1)
+        : [...buttons].reverse().find(b => b.offsetLeft < left - 1);
+      const behavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
+      if (next) next.scrollIntoView({block:"nearest", inline:forward ? "start" : "end", behavior});
+      else host.scrollTo({left:forward ? host.scrollWidth : 0, behavior});
+    };
+    previous.addEventListener("click", () => page(false));
+    following.addEventListener("click", () => page(true));
+    host.addEventListener("scroll", updateNavigation, { passive: true });
+    host.addEventListener("wheel", e => {
+      if (e.ctrlKey || e.shiftKey || e.deltaX || !e.deltaY || previous.hidden) return;
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? host.clientWidth : 1;
+      host.scrollLeft += e.deltaY * unit;
+      e.preventDefault();
+    }, {passive:false});
+  }
+
   function place() {
-    const b = buttons.find(
-      (x) => x.getAttribute("aria-checked") === "true"
-    );
+    if (!selectedButton) {
+      selectedButton = buttons.find(
+        (x) => x.getAttribute("aria-checked") === "true"
+      ) ?? null;
+    }
 
-    if (!b) return;
+    if (!selectedButton) return;
 
-    thumb.style.translate = `${b.offsetLeft}px 0`;
-    thumb.style.width = `${b.offsetWidth}px`;
+    thumb.style.translate = `${selectedButton.offsetLeft}px 0`;
+    thumb.style.width = `${selectedButton.offsetWidth}px`;
+    selectedButton.scrollIntoView({block:"nearest", inline:"nearest"});
+    if (previous && following) {
+      for (const button of buttons) {
+        const label = button.lastElementChild!;
+        if (label.scrollWidth > label.clientWidth) button.title = label.textContent ?? "";
+        else button.removeAttribute("title");
+      }
+      updateNavigation();
+    }
   }
 
   function select(value: string, pick: boolean) {
@@ -720,17 +891,18 @@ export function mountChoices(
       b.setAttribute("aria-checked", String(on));
       b.tabIndex = on ? 0 : -1;
 
-      if (on) {
-        b.scrollIntoView({
-          block: "nearest",
-          inline: "nearest"
-        });
-      }
+      if (on) selectedButton = b;
     }
 
     place();
 
-    if (pick) onPick(value);
+    if (pick) {
+      onPick(value);
+      const isTouch = !window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+      if (isTouch) {
+        scheduleCloseSelector(400);
+      }
+    }
   }
 
   host.addEventListener("keydown", (e) => {
@@ -738,24 +910,23 @@ export function mountChoices(
       document.activeElement as HTMLButtonElement
     );
 
-    if (
-      at < 0 ||
-      (e.key !== "ArrowRight" && e.key !== "ArrowLeft")
-    ) return;
+    if (at < 0 || !["ArrowRight","ArrowLeft","Home","End"].includes(e.key)) return;
 
     e.preventDefault();
 
-    const next = buttons[
-      (at + (e.key === "ArrowRight" ? 1 : -1) + buttons.length) %
-      buttons.length
-    ];
+    const next = buttons[e.key === "Home" ? 0 : e.key === "End" ? buttons.length - 1 :
+      (at + (e.key === "ArrowRight" ? 1 : -1) + buttons.length) % buttons.length];
 
     next.focus();
     select(next.dataset.value!, true);
   });
 
   select(current, false);
+  syncPin();
+  if (pinned) openSelector();
+  else if (pin) host.inert = true;
 
   document.fonts?.ready.then(place);
   window.addEventListener("resize", place);
+  if (typeof ResizeObserver !== "undefined") new ResizeObserver(place).observe(host);
 }

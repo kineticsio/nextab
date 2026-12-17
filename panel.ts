@@ -1,7 +1,6 @@
 /**
  * Tweak panel: a scene's engine knobs plus the chat glass, as live sliders.
- * Changes persist in localStorage; Copy exports what differs from the
- * defaults as JSON, ready to bake in.
+ * Named presets are separate from the live settings for each animal.
  */
 
 const GLASS_DEFAULTS = {
@@ -109,7 +108,13 @@ export function mountTweakPanel<T extends Knobs>(
   engine: Tunable<T>,
   defaults: T,
   groups: (kit: ControlKit<T>) => [string, Control[]][],
-  { storageKey = "tweaks", onChange }: { storageKey?: string; onChange?: () => void } = {},
+  { storageKey = "tweaks", onChange, label, snapshot, restore }: {
+    storageKey?: string;
+    onChange?: () => void;
+    label?: string;
+    snapshot?: () => string;
+    restore?: (raw: string) => void;
+  } = {},
 ) {
   const t = engine.tuning;
   const saved = load<T>(storageKey);
@@ -171,14 +176,17 @@ export function mountTweakPanel<T extends Knobs>(
   panel.setAttribute("aria-label", "Tweaks");
   const header = el("header", "tweaks-head");
   const title = el("h2", "", "Tweaks");
-  const copy = el("button", "tweaks-action", "Copy");
+  const presets = el("button", "tweaks-action", "Presets");
   const reset = el("button", "tweaks-action", "Reset");
   const close = el("button", "tweaks-close");
   close.setAttribute("aria-label", "Close tweaks");
   close.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>`;
-  header.append(title, copy, reset, close);
+  header.append(title, presets, reset, close);
   const body = el("div", "tweaks-body");
-  panel.append(header, body);
+  const drawer = el("section", "preset-drawer");
+  drawer.hidden = true;
+  presets.setAttribute("aria-expanded", "false");
+  panel.append(header, drawer, body);
 
   const opener = el("button", "tweaks-open glass");
   opener.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>Tweaks</span>`;
@@ -264,17 +272,103 @@ export function mountTweakPanel<T extends Knobs>(
   }
   refreshAll();
 
-  copy.addEventListener("click", async () => {
-    const json = JSON.stringify({ tuning: changed(t, defaults), glass: changed(glass, GLASS_DEFAULTS) }, null, 2);
+  type Preset = {name: string; tuning: T; glass: Glass; appearance?: string};
+  const presetKey = storageKey + ":presets:v1";
+  const entry = el("form");
+  const name = el("input");
+  name.placeholder = "Preset name";
+  name.setAttribute("aria-label", "Preset name");
+  name.maxLength = 36;
+  name.required = true;
+  name.autocomplete = "off";
+  const submit = el("button", "tweaks-action", "Save");
+  entry.append(name, submit);
+  const status = el("div", "preset-status");
+  status.setAttribute("role", "status");
+  const list = el("div", "preset-list");
+  drawer.append(el("strong", "", label ? label + " presets" : "Saved presets"), entry, status, list);
+
+  function readPresets(): Preset[] {
     try {
-      await navigator.clipboard.writeText(json);
-      copy.textContent = "Copied";
+      const data = JSON.parse(localStorage.getItem(presetKey) ?? "[]");
+      if (Array.isArray(data) && data.every(p => typeof p?.name === "string" && p.tuning && p.glass)) return data;
     } catch {
-      console.log(json);
-      copy.textContent = "In console";
+      // Leave unreadable data intact.
     }
-    setTimeout(() => (copy.textContent = "Copy"), 1400);
+    throw new Error("Could not read presets");
+  }
+  function withPresets(action: (items: Preset[]) => void) {
+    try {
+      action(readPresets());
+    } catch {
+      status.textContent = "Couldn’t access presets. Check browser storage.";
+    }
+  }
+  function writePresets(items: Preset[], message: string) {
+    localStorage.setItem(presetKey, JSON.stringify(items));
+    showPresets(items);
+    status.textContent = message;
+  }
+  function showPresets(items: Preset[]) {
+    list.replaceChildren();
+    status.textContent = items.length ? "Choose a name to apply it." : "Save your current settings here.";
+    for (const item of items) {
+      const row = el("div");
+      const apply = el("button", "preset-apply", item.name);
+      apply.title = "Apply " + item.name;
+      apply.addEventListener("click", () => {
+        for (const key of Object.keys(defaults) as (keyof T)[]) {
+          const value = item.tuning[key];
+          engine.set(key, typeof value === typeof defaults[key] ? value : defaults[key]);
+        }
+        for (const key of Object.keys(GLASS_DEFAULTS) as (keyof Glass)[]) {
+          glass[key] = Number.isFinite(item.glass[key]) ? item.glass[key] : GLASS_DEFAULTS[key];
+        }
+        applyGlass(glass);
+        if (typeof item.appearance === "string") restore?.(item.appearance);
+        refreshAll();
+        save();
+        status.textContent = "Applied “" + item.name + "”.";
+      });
+      const remove = el("button", "tweaks-action", "Delete");
+      remove.setAttribute("aria-label", "Delete " + item.name);
+      remove.addEventListener("click", () => {
+        if (!window.confirm("Delete preset “" + item.name + "”?")) return;
+        withPresets(current => writePresets(current.filter(p => p.name !== item.name), "Preset deleted."));
+      });
+      row.append(apply, remove);
+      list.append(row);
+    }
+  }
+  entry.addEventListener("submit", event => {
+    event.preventDefault();
+    const title = name.value.trim();
+    if (!title) {
+      status.textContent = "Enter a preset name.";
+      name.focus();
+      return;
+    }
+    withPresets(items => {
+      const existing = items.find(p => p.name.toLowerCase() === title.toLowerCase());
+      if (existing && !window.confirm("Replace preset “" + existing.name + "” with your current settings?")) return;
+      const preset = { name: title, tuning: { ...t }, glass: { ...glass }, appearance: snapshot?.() };
+      writePresets([preset, ...items.filter(p => p !== existing)], "Saved “" + title + "”.");
+      name.value = "";
+    });
   });
+  function toggleDrawer(open: boolean) {
+    drawer.hidden = !open;
+    presets.setAttribute("aria-expanded", String(open));
+    if (open) {
+      withPresets(showPresets);
+      name.focus();
+    }
+  }
+  presets.addEventListener("click", () => toggleDrawer(drawer.hidden));
+  const syncPresets = (event: StorageEvent) => {
+    if (!drawer.hidden && event.key === presetKey) withPresets(showPresets);
+  };
+  window.addEventListener("storage", syncPresets);
 
   // Reset asks first: the first click arms it ("Reset all?"), a second click within a few seconds resets.
   let armed = 0;
@@ -313,10 +407,24 @@ export function mountTweakPanel<T extends Knobs>(
       // Not remembered across visits, that's all.
     }
   };
-  close.addEventListener("click", () => {
+  const dismiss = () => {
+    toggleDrawer(false);
     hideTip();
     setOpen(false);
-  });
+  };
+  const onBackgroundClick = (event: MouseEvent) => {
+    if (panel.hidden || event.defaultPrevented) return;
+    const target = event.target;
+    if (target instanceof Element && target.matches("body, body > canvas, main.stage")) dismiss();
+  };
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (panel.hidden || event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+    dismiss();
+    if (event.target instanceof Node && panel.contains(event.target)) opener.focus();
+  };
+  document.addEventListener("click", onBackgroundClick);
+  document.addEventListener("keydown", onKeyDown);
+  close.addEventListener("click", dismiss);
   opener.addEventListener("click", () => setOpen(true));
 
   document.body.append(panel, opener, tip);
@@ -336,6 +444,9 @@ export function mountTweakPanel<T extends Knobs>(
     },
     /** Take the panel off the page, e.g. to mount another scene's. */
     destroy() {
+      window.removeEventListener("storage", syncPresets);
+      document.removeEventListener("click", onBackgroundClick);
+      document.removeEventListener("keydown", onKeyDown);
       panel.remove();
       opener.remove();
       tip.remove();
