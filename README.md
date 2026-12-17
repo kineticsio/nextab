@@ -60,6 +60,8 @@ The central search bar provides a responsive, multi-tiered search experience imp
 ---
 
 ### 3. Favourites & Speed-Dial
+
+Hover over the shortcuts or focus them with the keyboard and choose **Frequently Visited**. Drag to reorder, use **+** to save a favourite or **×** to hide a site. Choose **My Favourites** to return. Decline the browser prompt to keep using Favourites alone. To revoke access later, use the extension permissions in your browser. Safari shows Favourites only.
 A customizable, client-side shortcuts grid:
 
 - **Cross-Browser Compatibility:** Stored entirely in browser `localStorage`, ensuring identical functionality across Chromium, Firefox, and Safari.
@@ -90,7 +92,7 @@ Integrates directly with the browser's bookmark collection:
 NexTab is built with strict privacy standards verified directly against the extension manifests and source code:
 
 - **No Browsing-History Permission:** NexTab never requests or uses the `history` permission in any browser manifest.
-- **No `topSites` Permission:** NexTab does not request or access the `topSites` permission; site suggestions come exclusively from user-added favourites, explicit bookmarks (where supported), and local domain dictionaries.
+- **Frequently Visited** requests the optional `topSites` permission when you choose it on Chromium and Firefox. NexTab reads the list only while that view is open and visible. It uses local letter icons. It saves only domains you hide or reorder and shortcuts you explicitly add to Favourites. The list is never sent to a server or used for autocomplete.
 - **Zero Analytics or Telemetry:** There are no analytics libraries, tracking pixels, telemetry beacons, external fonts, or third-party monitoring scripts.
 - **Search Queries:** Autocomplete suggestions are fetched directly from DuckDuckGo (`https://duckduckgo.com/ac/`). Search queries are only sent to DuckDuckGo when typing in the search bar. Standard search submissions navigate directly to Brave Search (`https://search.brave.com/search?q=...`).
 - **Direct Favicon Loading:**

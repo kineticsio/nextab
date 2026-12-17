@@ -6,6 +6,9 @@
   "permissions": [
     "bookmarks"
   ],
+  "optional_permissions": [
+    "topSites"
+  ],
   "host_permissions": [
     "https://duckduckgo.com/*"
   ],
