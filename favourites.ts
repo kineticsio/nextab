@@ -1,7 +1,11 @@
-import { loadFavicon } from "./src/adapters/favicon";
+import { getBrowser } from "./src/adapters/browser";
+import { selectTopSites } from "./src/adapters/top-sites";
+import { fallbackMonogram, loadFavicon } from "./src/adapters/favicon";
 
 const STORAGE_KEY = "ascii-animals:favourites";
 const NAMES_KEY = "ascii-animals:favourite-names";
+const HIDDEN_KEY = "ascii-animals:hidden-frequent";
+const FREQUENT_ORDER_KEY = "ascii-animals:frequent-order";
 const TILE_VISIBLE_KEY = "ascii-animals:tile-visible";
 
 interface Site {
@@ -71,11 +75,12 @@ function isAdultDomain(url: string): boolean {
   );
 }
 
-function iconFor(url: string, name?: string): HTMLImageElement {
+function iconFor(url: string, name: string, localOnly: boolean): HTMLImageElement {
   const icon = document.createElement("img");
   icon.alt = "";
   icon.loading = "lazy";
-  loadFavicon(icon, url, undefined, name);
+  if (localOnly) icon.src = fallbackMonogram(url, name);
+  else loadFavicon(icon, url, undefined, name);
   return icon;
 }
 
@@ -94,6 +99,7 @@ function actionButton(
 }
 
 export function mountFavourites() {
+  const browser = getBrowser();
   const container = document.createElement("div");
   container.className = "favourites-container";
 
@@ -109,6 +115,7 @@ export function mountFavourites() {
       <h2>Favourites</h2>
       <div class="favourites-actions">
         <button class="favourites-names" type="button">Hide Names</button>
+        <button class="favourites-mode" type="button">Frequently Visited</button>
         <button class="favourites-add" type="button">+ Add</button>
       </div>
     </div>
@@ -143,18 +150,72 @@ export function mountFavourites() {
     isTileVisible = !isTileVisible;
     writeJSON(TILE_VISIBLE_KEY, isTileVisible);
     updateTileVisibility();
+    refreshMode();
   });
 
   updateTileVisibility();
 
   const list = section.querySelector<HTMLDivElement>(".favourites-list")!;
+  const heading = section.querySelector<HTMLHeadingElement>(".favourites-header h2")!;
   const namesButton = section.querySelector<HTMLButtonElement>(".favourites-names")!;
+  const modeButton = section.querySelector<HTMLButtonElement>(".favourites-mode")!;
   const addButton = section.querySelector<HTMLButtonElement>(".favourites-add")!;
 
   let favourites = readJSON<Site[]>(STORAGE_KEY, []);
+  let frequentlyVisited: Site[] = [];
+
+  let frequentOrder = readJSON<string[]>(FREQUENT_ORDER_KEY, []);
+
+  const hiddenDomains = new Set(
+    readJSON<string[]>(HIDDEN_KEY, [])
+  );
+
   let showNames = readJSON<boolean>(NAMES_KEY, true);
 
-  const saveFavourites = () => writeJSON(STORAGE_KEY, favourites);
+  let mode: "favourites" | "frequent" = "favourites";
+  let refreshTimer = 0;
+
+  const saveFavourites = () =>
+    writeJSON(STORAGE_KEY, favourites);
+
+  const saveHidden = () =>
+    writeJSON(HIDDEN_KEY, [...hiddenDomains]);
+
+  const saveFrequentOrder = () =>
+    writeJSON(FREQUENT_ORDER_KEY, frequentOrder);
+
+
+  const supportsTopSites = browser?.runtime?.getManifest?.().optional_permissions?.includes("topSites");
+  modeButton.hidden = !supportsTopSites || !browser?.permissions?.request;
+  let revision = 0;
+  let message = "";
+  async function loadFrequentlyVisited() {
+    const request = ++revision;
+    try {
+      const items = await browser.topSites.get();
+      if (request !== revision) return;
+      frequentlyVisited = selectTopSites(items, hiddenDomains, frequentOrder, isAdultDomain);
+      message = "No frequently visited websites found.";
+    } catch {
+      if (request !== revision) return;
+      frequentlyVisited = [];
+      message = "Couldn’t load frequently visited websites.";
+    }
+    render();
+  }
+
+  function refreshMode() {
+    window.clearInterval(refreshTimer);
+    revision++;
+    if (mode === "frequent" && isTileVisible && !document.hidden) {
+      message = "Loading frequently visited websites…";
+      void loadFrequentlyVisited();
+      refreshTimer = window.setInterval(loadFrequentlyVisited, 60_000);
+    } else {
+      frequentlyVisited = [];
+    }
+    render();
+  }
 
   function renderEmpty(message: string) {
     const empty = document.createElement("p");
@@ -226,25 +287,52 @@ export function mountFavourites() {
     list.replaceChildren();
 
     section.classList.toggle("hide-names", !showNames);
-    namesButton.textContent = showNames ? "Hide Names" : "Show Names";
 
-    if (!favourites.length) {
-      renderEmpty("No favourites yet. Click '+ Add' to save a website shortcut.");
+    namesButton.textContent = showNames
+      ? "Hide Names"
+      : "Show Names";
+
+    heading.textContent =
+      mode === "favourites"
+        ? "Favourites"
+        : "Frequently Visited";
+
+    modeButton.textContent =
+      mode === "favourites"
+        ? "Frequently Visited"
+        : "My Favourites";
+
+    addButton.hidden = mode !== "favourites";
+
+    const sites =
+      mode === "favourites"
+        ? favourites
+        : frequentlyVisited;
+
+    if (!sites.length) {
+      renderEmpty(
+        mode === "favourites"
+          ? "No favourites yet. Click + Add to save a website shortcut."
+          : message
+      );
+
       return;
     }
 
-    favourites.forEach((site, index) => {
+    sites.forEach((site, index) => {
       const card = document.createElement("div");
+
       card.className = "favourite-item";
       card.dataset.domain = hostnameOf(site.url);
 
       const link = document.createElement("a");
+
       link.className = "favourite-link";
       link.href = site.url;
       link.title = site.name;
       link.draggable = false;
 
-      link.append(iconFor(site.url, site.name));
+      link.append(iconFor(site.url, site.name, mode === "frequent"));
 
       const label = document.createElement("span");
       label.textContent = site.name;
@@ -255,20 +343,104 @@ export function mountFavourites() {
       const actions = document.createElement("div");
       actions.className = "favourite-item-actions";
 
-      const remove = actionButton(
-        "×",
-        "Remove from Favourites",
-        "favourite-remove"
-      );
+      if (mode === "frequent") {
+        const alreadySaved = favourites.some(
+          saved =>
+            hostnameOf(saved.url) === hostnameOf(site.url)
+        );
 
-      remove.addEventListener("click", () => {
-        favourites.splice(index, 1);
-        saveFavourites();
-        render();
-      });
+        const add = actionButton(
+          alreadySaved ? "✓" : "+",
+          alreadySaved
+            ? "Already in favourites"
+            : "Add to favourites",
+          "favourite-add"
+        );
 
-      actions.append(remove);
-      enableDragging(card, index, favourites, saveFavourites);
+        add.disabled = alreadySaved;
+
+        add.addEventListener("click", () => {
+          if (
+            favourites.some(
+              saved =>
+                hostnameOf(saved.url) === hostnameOf(site.url)
+            )
+          ) {
+            return;
+          }
+
+          favourites.push({
+            name: site.name,
+            url: site.url
+          });
+
+          saveFavourites();
+          render();
+        });
+
+        actions.append(add);
+
+        const hide = actionButton(
+          "×",
+          "Hide this website from Frequently Visited",
+          "favourite-remove"
+        );
+
+        hide.addEventListener("click", () => {
+          const domain = hostnameOf(site.url);
+
+          hiddenDomains.add(domain);
+          saveHidden();
+
+          frequentlyVisited = frequentlyVisited.filter(
+            entry => hostnameOf(entry.url) !== domain
+          );
+
+          frequentOrder = frequentOrder.filter(
+            entry => entry !== domain
+          );
+
+          saveFrequentOrder();
+          render();
+        });
+
+        actions.append(hide);
+
+        enableDragging(
+          card,
+          index,
+          frequentlyVisited,
+          () => {
+            frequentOrder = frequentlyVisited.map(
+              entry => hostnameOf(entry.url)
+            );
+
+            saveFrequentOrder();
+          }
+        );
+
+      } else {
+        const remove = actionButton(
+          "×",
+          "Remove from Favourites",
+          "favourite-remove"
+        );
+
+        remove.addEventListener("click", () => {
+          favourites.splice(index, 1);
+          saveFavourites();
+          render();
+        });
+
+        actions.append(remove);
+
+        enableDragging(
+          card,
+          index,
+          favourites,
+          saveFavourites
+        );
+      }
 
       card.append(actions);
       list.append(card);
@@ -279,6 +451,34 @@ export function mountFavourites() {
     showNames = !showNames;
     writeJSON(NAMES_KEY, showNames);
     render();
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (mode === "frequent") refreshMode();
+  });
+
+  function returnToFavourites() {
+    mode = "favourites";
+    refreshMode();
+  }
+
+  browser?.permissions?.onRemoved?.addListener((change: {permissions?: string[]}) => {
+    if (change.permissions?.includes("topSites")) returnToFavourites();
+  });
+
+  modeButton.addEventListener("click", async () => {
+    if (mode === "frequent") return returnToFavourites();
+    modeButton.disabled = true;
+    try {
+      const granted = await browser.permissions.request({ permissions: ["topSites"] });
+      if (!granted || !browser.topSites?.get) return;
+      mode = "frequent";
+      refreshMode();
+    } catch {
+      returnToFavourites();
+    } finally {
+      modeButton.disabled = false;
+    }
   });
 
   addButton.addEventListener("click", () => {
