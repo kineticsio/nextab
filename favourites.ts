@@ -1,5 +1,5 @@
 import { getBrowser } from "./src/adapters/browser";
-import { selectTopSites } from "./src/adapters/top-sites";
+import { localSiteIcon, selectTopSites } from "./src/adapters/top-sites";
 import { fallbackMonogram, loadFavicon } from "./src/adapters/favicon";
 
 const STORAGE_KEY = "ascii-animals:favourites";
@@ -11,6 +11,7 @@ const TILE_VISIBLE_KEY = "ascii-animals:tile-visible";
 interface Site {
   name: string;
   url: string;
+  favicon?: string;
 }
 
 const ADULT_DOMAINS = [
@@ -75,12 +76,21 @@ function isAdultDomain(url: string): boolean {
   );
 }
 
-function iconFor(url: string, name: string, localOnly: boolean): HTMLImageElement {
+function iconFor({url, name, favicon}: Site, localOnly: boolean, endpoint?: string): HTMLImageElement {
   const icon = document.createElement("img");
   icon.alt = "";
   icon.loading = "lazy";
-  if (localOnly) icon.src = fallbackMonogram(url, name);
-  else loadFavicon(icon, url, undefined, name);
+  if (localOnly) {
+    const fallback = () => {
+      icon.onerror = null;
+      icon.src = fallbackMonogram(url, name);
+    };
+    const src = localSiteIcon(url, favicon, endpoint);
+    if (src) {
+      icon.onerror = fallback;
+      icon.src = src;
+    } else fallback();
+  } else loadFavicon(icon, url, undefined, name, "shortcut");
   return icon;
 }
 
@@ -185,14 +195,20 @@ export function mountFavourites() {
     writeJSON(FREQUENT_ORDER_KEY, frequentOrder);
 
 
-  const supportsTopSites = browser?.runtime?.getManifest?.().optional_permissions?.includes("topSites");
+  const optional = browser?.runtime?.getManifest?.().optional_permissions ?? [];
+  const supportsTopSites = optional.includes("topSites");
+  const useIconEndpoint = optional.includes("favicon");
+  const permissions = useIconEndpoint ? ["topSites", "favicon"] : ["topSites"];
+  const endpoint = useIconEndpoint ? browser.runtime.getURL("/_favicon/") : undefined;
   modeButton.hidden = !supportsTopSites || !browser?.permissions?.request;
   let revision = 0;
   let message = "";
   async function loadFrequentlyVisited() {
     const request = ++revision;
     try {
-      const items = await browser.topSites.get();
+      const items = useIconEndpoint
+        ? await browser.topSites.get()
+        : await browser.topSites.get({includeFavicon: true});
       if (request !== revision) return;
       frequentlyVisited = selectTopSites(items, hiddenDomains, frequentOrder, isAdultDomain);
       message = "No frequently visited websites found.";
@@ -332,7 +348,7 @@ export function mountFavourites() {
       link.title = site.name;
       link.draggable = false;
 
-      link.append(iconFor(site.url, site.name, mode === "frequent"));
+      link.append(iconFor(site, mode === "frequent", endpoint));
 
       const label = document.createElement("span");
       label.textContent = site.name;
@@ -463,14 +479,14 @@ export function mountFavourites() {
   }
 
   browser?.permissions?.onRemoved?.addListener((change: {permissions?: string[]}) => {
-    if (change.permissions?.includes("topSites")) returnToFavourites();
+    if (change.permissions?.some(p => permissions.includes(p))) returnToFavourites();
   });
 
   modeButton.addEventListener("click", async () => {
     if (mode === "frequent") return returnToFavourites();
     modeButton.disabled = true;
     try {
-      const granted = await browser.permissions.request({ permissions: ["topSites"] });
+      const granted = await browser.permissions.request({ permissions });
       if (!granted || !browser.topSites?.get) return;
       mode = "frequent";
       refreshMode();
