@@ -165,7 +165,7 @@ export function mountFavourites() {
 
   updateTileVisibility();
 
-  const list = section.querySelector<HTMLDivElement>(".favourites-list")!;
+  let list = section.querySelector<HTMLDivElement>(".favourites-list")!;
   const heading = section.querySelector<HTMLHeadingElement>(".favourites-header h2")!;
   const namesButton = section.querySelector<HTMLButtonElement>(".favourites-names")!;
   const modeButton = section.querySelector<HTMLButtonElement>(".favourites-mode")!;
@@ -227,6 +227,7 @@ export function mountFavourites() {
       message = "Loading frequently visited websites…";
       void loadFrequentlyVisited();
       refreshTimer = window.setInterval(loadFrequentlyVisited, 60_000);
+      return;
     } else {
       frequentlyVisited = [];
     }
@@ -299,7 +300,75 @@ export function mountFavourites() {
     });
   }
 
+  let displayedMode = mode as "favourites" | "frequent";
+  let retiring: HTMLElement | undefined;
   function render() {
+    const switching = displayedMode !== mode;
+    displayedMode = mode;
+    retiring?.remove();
+    retiring = undefined;
+    if (!switching || document.hidden || !isTileVisible ||
+        matchMedia("(prefers-reduced-motion: reduce)").matches || !list.animate) {
+      populate();
+      return;
+    }
+
+    // Keep the old icons in place until the new row is ready, even when widths differ.
+    const old = list;
+    const rect = old.getBoundingClientRect();
+    const scroll = old.scrollLeft;
+    const before = modeButton.getBoundingClientRect();
+    list = document.createElement("div");
+    list.className = "favourites-list";
+    old.before(list);
+    old.inert = true;
+    old.style.cssText = `position:absolute;pointer-events:none;max-width:none;width:${rect.width}px;top:0;left:0`;
+    retiring = old;
+    populate();
+    const moved = old.getBoundingClientRect();
+    old.style.translate = `${rect.left-moved.left}px ${rect.top-moved.top}px`;
+    old.scrollLeft = scroll;
+    const after = modeButton.getBoundingClientRect();
+    modeButton.animate([
+      {transform:`translate(${before.left-after.left}px,${before.top-after.top}px) scale(.94)`},
+      {transform:"scale(1.04)", offset:.68}, {transform:"none"}
+    ], {duration:350, easing:"cubic-bezier(.2,.75,.25,1)"});
+
+    const wave = (row: HTMLElement, incoming: boolean) => {
+      const middle = (row.children.length - 1) / 2;
+      const direction = mode === "frequent" ? 1 : -1;
+      return Array.from(row.children, (tile, i) => {
+        const distance = Math.abs(i-middle) / Math.max(1,middle);
+        const drift = direction * (i-middle) * 3;
+        const delay = incoming ? 95 + distance * 105 : (1-distance) * 42;
+        const animation = tile.animate(incoming ? [
+          {opacity:0, transform:`translate(${-drift}px,10px) scale(.42,.35)`},
+          {opacity:1, transform:"translateY(-5px) scale(1.045,1.09)", offset:.46},
+          {transform:"translateY(1.5px) scale(1.02,.965)", offset:.7},
+          {transform:"translateY(-.6px) scale(.995,1.012)", offset:.87},
+          {opacity:1, transform:"none"}
+        ] : [
+          {opacity:1, transform:"none"},
+          {opacity:.8, transform:"translateY(2px) scale(1.03,.91)", offset:.35},
+          {opacity:0, transform:`translate(${drift}px,-7px) scale(.48)`}
+        ], {delay, duration:incoming ? 490 : 155, fill:incoming ? "backwards" : "both",
+          easing:incoming ? "cubic-bezier(.2,.53,.4,1)" : "ease-in"});
+        if (incoming) tile.querySelector("img")?.animate([
+          {borderRadius:"50%",boxShadow:"inset 0 2px 4px #fff4, 0 0 0 1px var(--lit)"},
+          {borderRadius:"44%",boxShadow:"inset 0 1px 2px #fff2, 0 0 0 5px transparent",offset:.62},
+          {}
+        ], {duration:480,delay,easing:"ease-out"});
+        return animation.finished;
+      });
+    };
+    void Promise.allSettled(wave(old,false)).then(() => {
+      old.remove();
+      if (retiring === old) retiring = undefined;
+    });
+    void Promise.allSettled(wave(list,true));
+  }
+
+  function populate() {
     list.replaceChildren();
 
     section.classList.toggle("hide-names", !showNames);
@@ -497,23 +566,49 @@ export function mountFavourites() {
     }
   });
 
+  const dialog = document.createElement("dialog");
+  dialog.className = "add-favourite";
+  dialog.setAttribute("aria-labelledby", "add-favourite-title");
+  dialog.innerHTML = `
+    <form>
+      <h2 id="add-favourite-title">Add favourite</h2>
+      <label>Website name<input name="title" required maxlength="80" autofocus></label>
+      <label>Website address<input name="address" required inputmode="url" placeholder="example.com" autocapitalize="none" spellcheck="false"></label>
+      <p role="alert"></p>
+      <footer><button type="button">Cancel</button><button type="submit">Save</button></footer>
+    </form>`;
+  document.body.append(dialog);
+  const form = dialog.querySelector("form")!;
+  const error = dialog.querySelector("p")!;
+  dialog.querySelector("button")!.addEventListener("click", () => dialog.close());
   addButton.addEventListener("click", () => {
-    const name = prompt("Website name:");
-    if (!name?.trim()) return;
-
-    let url = prompt("Website address (example: https://youtube.com):");
-    if (!url?.trim()) return;
-
-    url = url.trim();
+    form.reset();
+    error.textContent = "";
+    dialog.showModal();
+  });
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    const data = new FormData(form);
+    const name = String(data.get("title")).trim();
+    let url = String(data.get("address")).trim();
+    if (!name || !url) {
+      error.textContent = "Enter a name and website address.";
+      return;
+    }
+    if (/^[a-z][a-z0-9+.-]*:/i.test(url) && !/^https?:\/\//i.test(url) && !/^[\w.-]+:\d+(?:\/|$)/.test(url)) {
+      error.textContent = "Use an HTTP or HTTPS address.";
+      return;
+    }
     if (!/^https?:\/\//i.test(url)) {
       url = `https://${url}`;
     }
 
     try {
       const parsed = new URL(url);
+      if (parsed.username || parsed.password) throw new Error("Credentials in URL");
 
       if (isAdultDomain(parsed.href)) {
-        alert("This domain is blocked by the local adult-domain filter.");
+        error.textContent = "This domain is blocked by the local adult-domain filter.";
         return;
       }
 
@@ -522,7 +617,7 @@ export function mountFavourites() {
           saved => hostnameOf(saved.url) === hostnameOf(parsed.href)
         )
       ) {
-        alert("This website is already in Favourites.");
+        error.textContent = "This website is already in Favourites.";
         return;
       }
 
@@ -533,8 +628,9 @@ export function mountFavourites() {
 
       saveFavourites();
       render();
+      dialog.close();
     } catch {
-      alert("Please enter a valid website address.");
+      error.textContent = "Please enter a valid website address.";
     }
   });
 

@@ -1,3 +1,5 @@
+const MAX_FREQUENT_SITES = 6;
+
 interface TopSite {
   url?: string;
   title?: string;
@@ -30,7 +32,7 @@ export function selectTopSites(
     const domain = url.hostname.replace(/^www\./, "");
     if (!domain || hidden.has(domain) || sites.has(domain) || blocked(url.href)) continue;
     sites.set(domain, { name: item.title?.trim() || domain, url: url.href, favicon: item.favicon });
-    if (sites.size === 20) break;
+    if (sites.size === MAX_FREQUENT_SITES) break;
   }
   const ordered = [];
   for (const domain of order) {

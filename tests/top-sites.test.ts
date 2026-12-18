@@ -44,7 +44,8 @@ test("filter unsafe, duplicate, hidden and blocked entries before applying local
   assert.deepEqual(sites.map(s => s.name), ["two.example", "First"]);
 });
 
-test("limit the displayed list to 20 distinct sites", () => {
+test("show at most six frequent sites, skipping hidden entries before counting", () => {
   const items = Array.from({length: 25}, (_, i) => ({url: `https://site${i}.example`}));
-  assert.equal(selectTopSites(items, new Set(), [], () => false).length, 20);
+  const sites = selectTopSites(items, new Set(["site0.example"]), [], () => false);
+  assert.deepEqual(sites.map(site => site.name), items.slice(1, 7).map(item => new URL(item.url).hostname));
 });

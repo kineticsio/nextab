@@ -821,6 +821,31 @@ svg { display: block; }
   position: relative;
 }
 
+.add-favourite {
+  width: min(340px, calc(100vw - 40px));
+  box-sizing: border-box;
+  border: 1px solid var(--chip-edge);
+  border-radius: 20px;
+  padding: 22px;
+  background: #121620;
+  color: var(--text);
+  box-shadow: 0 16px 60px #0005;
+}
+[data-theme=light] .add-favourite { background: #fff; }
+.add-favourite::backdrop { background: #05081188; backdrop-filter: blur(5px); }
+.add-favourite h2 { font-size: 18px; margin: 0; }
+.add-favourite label { display: grid; gap: 7px; margin-top: 16px; font-size: 13px; }
+.add-favourite input, .add-favourite button {
+  padding: 10px 12px; color: inherit; background: var(--chip);
+  border: 1px solid var(--chip-edge); border-radius: 10px; font-size: 14px;
+}
+.add-favourite input:focus { outline: 2px solid var(--animal); }
+.add-favourite footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+.add-favourite button { cursor: pointer; padding-inline: 18px; }
+.add-favourite button[type=submit] { background: var(--accent-soft); border-color: var(--animal); }
+.add-favourite p { font-size: 13px; }
+.add-favourite p:empty { display: none; }
+
 .favourites-header {
   display: flex;
   align-items: center;

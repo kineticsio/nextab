@@ -96,7 +96,7 @@ NexTab is built with strict privacy standards verified directly against the exte
 - **Zero Analytics or Telemetry:** There are no analytics libraries, tracking pixels, telemetry beacons, external fonts, or third-party monitoring scripts.
 - **Search Queries:** Autocomplete suggestions are fetched directly from DuckDuckGo (`https://duckduckgo.com/ac/`). Search queries are only sent to DuckDuckGo when typing in the search bar. Standard search submissions navigate directly to Brave Search (`https://search.brave.com/search?q=...`).
 - **Direct Favicon Loading:**
-  - Favourites prefer high-resolution icons from the site's own domain and fall back to standard favicons. Frequently Visited uses browser-provided icons and falls back to local monograms without contacting the listed sites.
+  - Favourites use a bundled logo for Blackbox AI and otherwise prefer high-resolution icons from the site's own domain before trying standard favicons. Frequently Visited shows up to six distinct sites, using browser-provided icons or local monograms without contacting the listed sites.
   - No third-party favicon aggregators or CDNs (such as Google or DuckDuckGo favicon proxies) are ever used.
   - A 3-second network timeout prevents slow or unresponsive servers from delaying the UI.
   - If a favicon fails to load, NexTab dynamically generates a deterministic SVG monogram badge locally (`data:image/svg+xml`) without making any network requests.
