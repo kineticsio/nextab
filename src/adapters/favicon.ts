@@ -12,6 +12,8 @@ const STORAGE_CACHE_KEY = "nextab_favicons";
 const faviconCache = new Map<string, string>();
 const failedFaviconUrls = new Set<string>();
 const shortcutIcons = new Map([
+  // Official 512px icon from https://www.blackbox.ai/icon.png
+  ["blackbox.ai", "./blackbox.png"],
   ["youtube.com", "https://www.youtube.com/s/desktop/f89a5dbe/img/favicon_144x144.png"],
   ["github.com", "https://github.com/fluidicon.png"],
   ["google.com", "https://www.google.com/images/branding/googleg/1x/googleg_standard_color_128dp.png"],

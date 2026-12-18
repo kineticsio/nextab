@@ -20,6 +20,15 @@ test("a working fallback origin is preferred and stale errors are ignored", (t) 
   assert.match(next.src, /^data:image\/svg\+xml/);
 });
 
+test("Blackbox shortcuts use the bundled logo even when offline", (t) => {
+  Object.defineProperty(globalThis, "window", { configurable: true, value: globalThis });
+  t.after(() => Reflect.deleteProperty(globalThis, "window"));
+  const img = { naturalWidth: 512, naturalHeight: 512 } as HTMLImageElement;
+  loadFavicon(img, "https://www.blackbox.ai/", undefined, "Blackbox AI", "shortcut");
+  assert.equal(img.src, "./blackbox.png");
+  img.onload!(new Event("load"));
+});
+
 test("monograms escape markup and preserve non-BMP initials", () => {
   assert.match(decodeURIComponent(fallbackMonogram("site.example", "<test")), />&lt;<\/text>/);
   assert.match(decodeURIComponent(fallbackMonogram("site.example", "🦋")), />🦋<\/text>/);

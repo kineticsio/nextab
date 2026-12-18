@@ -15,10 +15,14 @@ body > canvas:first-of-type{position:fixed;inset:0}
 .with-mist .ambient{
   background:radial-gradient(ellipse 65% 58% at 50% 38%, color-mix(in srgb,var(--animal) 10%,transparent),transparent 92%);
 }
-.with-soften .stage::before{
-  position:absolute;inset:-132px -120px -84px;content:"";pointer-events:none;
-  background:radial-gradient(ellipse closest-side at center, color-mix(in srgb, var(--bg) 85%,transparent),color-mix(in srgb,var(--bg) 58%,transparent) 58%,transparent 100%);z-index:-1
+.with-soften .composer.glass{background-color:color-mix(in srgb,var(--bg) 72%,transparent)}
+.stage .composer.glass{
+  box-shadow:inset 0 1px 0 #ffffff0b;
+  border-color:var(--outline);
+  backdrop-filter:blur(var(--blur,7px)) saturate(115%);
 }
+.stage .composer.glass::after{background:none}
+body.focus-mode .stage .composer.glass{border-color:var(--focus)}
 .stage {max-width:calc(100vw - 32px);width:fit-content;min-width:0}
 .composer{max-width:100%;margin-inline:auto}
 .composer textarea{min-width:0}
@@ -51,7 +55,7 @@ body > canvas:first-of-type{position:fixed;inset:0}
 .with-glass .composer {
   background:linear-gradient(150deg,rgba(255,255,255,.066),rgba(255,255,255,.013) 50%,rgba(255,255,255,.025)),rgba(13,17,27,.57);
   border:1px solid rgba(220,231,255,.18);
-  box-shadow:inset 0 1px 1px #ffffff0c,0 8px 38px #0004;
+  box-shadow:inset 0 1px 1px #ffffff0c;
   --dia-muted:#aeb7c8;
   padding:16px 20px 15px;
   backdrop-filter:blur(14px) saturate(145%);
@@ -61,13 +65,12 @@ body > canvas:first-of-type{position:fixed;inset:0}
 .with-glass .composer textarea{font-size:16px;line-height:27px}
 .with-glass .composer-suggestions{background-color:rgba(15,17,27,.94)}
 .with-glass .masthead{margin-bottom:25px}
-body.focus-mode .composer.shimmer-on{
+body.focus-mode .stage .composer.shimmer-on{
   border-color:color-mix(in srgb, var(--animal) calc(25% + var(--power)*30%), transparent);
   box-shadow:inset 0 1px 1px #ffffff13,
     inset 0 0 20px color-mix(in srgb,var(--animal) 5%,transparent),
     0 0 0 1px color-mix(in srgb,var(--animal) 5%,transparent),
-    0 0 23px color-mix(in srgb,var(--animal) calc(16% * var(--power)),transparent),
-    0 12px 40px #0004;
+    0 0 12px color-mix(in srgb,var(--animal) calc(9% * var(--power)),transparent);
 }
 .shimmer-on textarea{caret-color:var(--lit)}
 .shimmer-on .composer-search{color:var(--lit)}
@@ -102,15 +105,23 @@ body.focus-mode .bookmarks{
   width:max-content;max-width:100%;padding:10px;gap:12px;
   margin:auto;scrollbar-width:thin;scrollbar-color:var(--outline) transparent;min-height:0
 }
-.with-floating .favourite-item,.with-floating .favourite-link{min-width:50px;flex-basis:50px}
-.with-floating .favourite-link img{
-  width:50px;height:50px;box-sizing:border-box;padding:10px;border-radius:17px;
-  background:linear-gradient(140deg,#ffffff0d,transparent 75%),var(--muted-surface);
-  border:1px solid var(--outline);box-shadow:inset 0 1px 0 #ffffff07,0 4px 8px #0002;
-  backdrop-filter:blur(14px);
+.favourites{--app-size:44px;--slot:96px}
+.favourites.hide-names{--slot:56px}
+.favourites .favourite-item{flex:0 0 var(--slot);min-width:0;width:var(--slot)}
+.favourites .favourite-link{min-width:0;width:100%;gap:7px}
+.favourites .favourite-link img{
+  width:var(--app-size);height:var(--app-size);padding:0;border:0;
+  border-radius:24%;background:var(--muted-surface);object-fit:contain;
+  box-shadow:none;backdrop-filter:none;image-rendering:auto;
 }
-.with-floating .favourite-link span{max-width:58px;text-shadow:0 1px 4px var(--bg)}
-.with-floating .favourite-link:hover img{transform:translateY(-2px);border-color:var(--lit)}
+.favourites .favourite-link span{
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;
+  box-sizing:border-box;width:100%;max-width:100%;white-space:normal;
+  overflow:hidden;overflow-wrap:anywhere;text-wrap:balance;text-align:center;
+  font:500 12px/16px "Segoe UI",system-ui,sans-serif;letter-spacing:0;
+  text-shadow:0 1px 2px var(--bg);
+}
+.favourites .favourite-link:hover img{transform:translateY(-2px)}
 .with-floating .favourites-header{
   position:absolute;top:100%;padding:5px 0 8px;left:50%;translate:-50% 0;
   opacity:0;pointer-events:none;white-space:nowrap;transition:opacity .18s;
@@ -127,7 +138,7 @@ body.focus-mode .bookmarks{
 .with-floating .favourites-container.tile-hidden .favourites-visibility-toggle{right:2px;top:0;opacity:1}
 .with-floating .favourites-container:is(:hover,:focus-within) :is(.favourites-header,.favourites-visibility-toggle){opacity:1;pointer-events:auto}
 .with-floating .favourites-empty{max-width:300px;text-align:center;padding:12px 15px;background:var(--muted-surface);border-radius:16px}
-.with-floating .favourite-item-actions{right:-5px;top:-6px}
+.favourites .favourite-item-actions{right:calc(50% - var(--app-size)/2 - 7px);top:-6px}
 .with-floating .favourite-item-actions button{height:18px;width:18px}
 .with-floating .favourite-link:focus-visible{outline:2px solid var(--lit);border-radius:16px}
 
@@ -281,8 +292,8 @@ body.focus-mode .tweaks:not([hidden]){
   .with-compactPicker .choices button{padding-inline:9px;gap:5px;font-size:12px}
   .with-floating .favourites-list{gap:6px}
   .with-floating .favourites-container{max-width:calc(100vw - 54px)}
-  .with-floating .favourite-link img{width:45px;height:45px;padding:9px}
-  .with-floating .favourite-item,.with-floating .favourite-link{min-width:45px;flex-basis:45px}
+  .favourites{--app-size:40px;--slot:86px}
+  .favourites.hide-names{--slot:52px}
   .with-floating .favourites-actions button{padding:5px 7px}
   .with-floating .favourites-actions{align-self:center}
 }
